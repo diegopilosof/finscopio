@@ -1,0 +1,7 @@
+fastapi>=0.111
+uvicorn[standard]>=0.30
+yfinance>=0.2.40
+pandas>=2.0
+numpy>=1.26
+anthropic>=0.40
+praw>=7.7
