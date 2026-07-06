@@ -1,12 +1,24 @@
 import Sparkline from './Sparkline.jsx';
 import { Badge, Bar, Section, SentimentDot, Stat } from './ui.jsx';
-import { ND, cls, fmtDate, fmtNum, fmtPct, fmtPrice, relDate } from '../utils.js';
+import { ND, cls, fmtDate, fmtNum, fmtPct, fmtPrice, relDate, safeUrl } from '../utils.js';
 
 const EVENT_META = {
   earnings: ['📊', 'Reporte de resultados'],
   ex_dividend: ['💰', 'Fecha ex-dividendo'],
   dividend_payment: ['🏦', 'Pago de dividendo'],
 };
+
+// Renders a clickable link only when the feed URL is a safe http(s) URL,
+// otherwise plain text — never an unvalidated href.
+function FeedLink({ url, className, children }) {
+  const href = safeUrl(url);
+  if (!href) return <span className={className}>{children}</span>;
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={className}>
+      {children}
+    </a>
+  );
+}
 
 function CalendarCard({ section }) {
   const d = section.data || {};
@@ -200,14 +212,12 @@ function NewsCard({ section }) {
           <li key={i} className="flex items-start gap-2.5">
             <SentimentDot value={n.sentiment} />
             <div className="min-w-0">
-              <a
-                href={n.url || '#'}
-                target="_blank"
-                rel="noreferrer"
+              <FeedLink
+                url={n.url}
                 className="text-sm font-medium leading-snug text-slate-800 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
               >
                 {n.title}
-              </a>
+              </FeedLink>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {n.publisher} {n.published_at ? `· ${relDate(n.published_at)}` : ''}
               </p>
@@ -235,14 +245,12 @@ function NewsCard({ section }) {
               <li key={i} className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
                 <SentimentDot value={p.sentiment} />
                 <div className="min-w-0">
-                  <a
-                    href={p.url || '#'}
-                    target="_blank"
-                    rel="noreferrer"
+                  <FeedLink
+                    url={p.url}
                     className="text-sm font-medium leading-snug text-slate-800 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
                   >
                     {p.title}
-                  </a>
+                  </FeedLink>
                   <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
                     {p.byline} · {d.social.source === 'stocktwits' ? '♥' : '⬆'} {fmtNum(p.points, 0)} · {relDate(p.published_at)}
                     {p.label && <Badge tone={p.label === 'Bullish' ? 'green' : 'red'}>{p.label}</Badge>}
@@ -347,7 +355,7 @@ function RiskMatrix({ section, currency }) {
         })}
       </div>
 
-      {d.disclaimer && <p className="mt-4 text-center text-[11px] text-slate-400">{d.disclaimer} Moneda: {currency}.</p>}
+      <p className="mt-4 text-center text-[11px] text-slate-400">Precios en {currency}.</p>
     </Section>
   );
 }

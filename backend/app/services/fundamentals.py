@@ -42,11 +42,13 @@ def build(t, info: dict) -> dict:
     ocf = info.get("operatingCashflow")
     cash = info.get("totalCash")
 
-    is_profitable = net_income is not None and net_income > 0
+    # None (not False) when the data is missing, so the UI can hide the card
+    # instead of asserting "no rentable" for a company whose numbers failed to load.
+    is_profitable = None if net_income is None else net_income > 0
 
     monthly_burn = None
     runway_months = None
-    if not is_profitable:
+    if is_profitable is False:
         flows = [f for f in (fcf, ocf) if f is not None]
         worst_flow = min(flows) if flows else None
         if worst_flow is not None and worst_flow < 0:

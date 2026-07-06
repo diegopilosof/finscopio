@@ -4,6 +4,18 @@ export function cls(...parts) {
   return parts.filter(Boolean).join(' ');
 }
 
+// Only allow http(s) links from external feeds; anything else (javascript:,
+// data:, relative) is dropped so a poisoned feed URL cannot run code on click.
+export function safeUrl(url) {
+  if (typeof url !== 'string') return null;
+  try {
+    const u = new URL(url, window.location.origin);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function fmtMoney(n) {
   if (n == null || Number.isNaN(n)) return ND;
   const abs = Math.abs(n);
@@ -34,7 +46,13 @@ export function fmtNum(n, digits = 1) {
 
 export function fmtDate(iso) {
   if (!iso) return ND;
-  const d = new Date(iso);
+  // A date-only string ('2026-07-15') is parsed as UTC midnight by new Date(),
+  // which shows the previous day for users west of UTC. Parse it as a local
+  // calendar date instead so earnings/ex-dividend dates never shift.
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const d = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(iso);
   if (Number.isNaN(d.getTime())) return ND;
   return d.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
 }

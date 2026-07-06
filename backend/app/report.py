@@ -7,9 +7,21 @@ the report still ships with that section marked as error.
 
 import asyncio
 import logging
+import urllib.error
 from datetime import datetime, timezone
 
+import requests
 import yfinance as yf
+
+# A genuine transport failure -> the price source is down (503). yfinance also
+# raises odd non-network errors (e.g. TypeError) for unknown symbols, which we
+# treat as "ticker not found" (404) instead.
+NETWORK_ERRORS = (
+    urllib.error.URLError,
+    TimeoutError,
+    ConnectionError,
+    requests.exceptions.RequestException,
+)
 
 from .cache import report_cache
 from .services import (
@@ -30,6 +42,10 @@ class TickerNotFound(Exception):
     pass
 
 
+class UpstreamUnavailable(Exception):
+    """Price source failed (not the same as an unknown ticker)."""
+
+
 async def _run_section(fn, *args):
     """Run a blocking service in a thread and normalize its envelope."""
     try:
@@ -37,8 +53,9 @@ async def _run_section(fn, *args):
         status = data.pop("_status", "ok") if isinstance(data, dict) else "ok"
         return {"status": status, "data": data, "error": None}
     except Exception as exc:
+        # Log the detail server-side; never leak internal exception text to the client.
         log.warning("section %s failed: %s", fn.__module__, exc)
-        return {"status": "error", "data": None, "error": str(exc)}
+        return {"status": "error", "data": None, "error": "unavailable"}
 
 
 def _get_info(t: yf.Ticker) -> dict:
@@ -58,10 +75,27 @@ async def build_report(ticker: str) -> dict:
 
     t = yf.Ticker(ticker)
 
-    hist = await asyncio.to_thread(lambda: t.history(period="1y", interval="1d", auto_adjust=True))
+    # history and get_info are independent; fetch them concurrently so a cold
+    # report does not pay both latencies serially before the section fan-out.
+    # An empty frame means the symbol is unknown; an exception means the price
+    # source is down. These are different failures and must not be conflated.
+    hist_task = asyncio.create_task(asyncio.to_thread(lambda: t.history(period="1y", interval="1d", auto_adjust=True)))
+    info_task = asyncio.create_task(asyncio.to_thread(_get_info, t))
+    try:
+        hist = await hist_task
+    except NETWORK_ERRORS as exc:
+        info_task.cancel()
+        log.warning("price source unavailable for %s: %s", ticker, exc)
+        raise UpstreamUnavailable(ticker) from exc
+    except Exception as exc:
+        # yfinance raises non-network errors (TypeError, etc.) for unknown symbols.
+        info_task.cancel()
+        log.info("history failed, treating as unknown ticker %s: %s", ticker, exc)
+        raise TickerNotFound(ticker) from exc
     if hist is None or hist.empty:
+        info_task.cancel()
         raise TickerNotFound(ticker)
-    info = await asyncio.to_thread(_get_info, t)
+    info = await info_task
 
     price = float(hist["Close"].dropna().iloc[-1])
 

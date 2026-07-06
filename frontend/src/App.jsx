@@ -232,8 +232,25 @@ function KpiRow({ report }) {
   );
 }
 
+// localStorage throws in some privacy modes / sandboxed iframes; never let
+// that crash the app.
+function readStored(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeStored(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage blocked: ignore */
+  }
+}
+
 export default function App() {
-  const [dark, setDark] = useState(() => localStorage.getItem('finscopio-dark') === '1');
+  const [dark, setDark] = useState(() => readStored('finscopio-dark') === '1');
   const [view, setView] = useState('fund');
   const [report, setReport] = useState(null);
   const [pending, setPending] = useState(null);
@@ -247,7 +264,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('finscopio-dark', dark ? '1' : '0');
+    writeStored('finscopio-dark', dark ? '1' : '0');
   }, [dark]);
 
   // Deep links: /?t=NVDA abre el reporte, &v=timing abre la segunda vista
@@ -256,12 +273,21 @@ export default function App() {
     if (booted.current) return;
     booted.current = true;
     const params = new URLSearchParams(window.location.search);
-    const zoom = params.get('z');
-    if (zoom) document.documentElement.style.zoom = zoom;
     const ticker = params.get('t');
     if (ticker) search(ticker.toUpperCase(), params.get('v') === 'timing' ? 'timing' : 'fund');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function syncUrl(ticker, v) {
+    const query = `?t=${encodeURIComponent(ticker)}${v === 'timing' ? '&v=timing' : ''}`;
+    window.history.replaceState(null, '', query);
+  }
+
+  function changeView(v) {
+    setView(v);
+    if (report) syncUrl(report.ticker, v);
+    window.scrollTo({ top: 0 });
+  }
 
   async function search(ticker, nextView = 'fund') {
     setPending(ticker);
@@ -271,7 +297,7 @@ export default function App() {
       const data = await fetchReport(ticker);
       setReport(data);
       setView(nextView);
-      window.history.replaceState(null, '', `?t=${encodeURIComponent(data.ticker)}`);
+      syncUrl(data.ticker, nextView);
       window.scrollTo({ top: 0 });
     } catch (e) {
       setError(e.message);
@@ -295,7 +321,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
       <Sidebar
         view={view}
-        setView={setView}
+        setView={changeView}
         hasReport={!!report && !loading}
         dark={dark}
         setDark={setDark}
@@ -347,6 +373,10 @@ export default function App() {
             <KpiRow report={report} />
 
             {view === 'fund' ? <FundamentalsView report={report} /> : <TimingView report={report} />}
+
+            <p className="pt-2 text-center text-[11px] text-slate-400">
+              Análisis generado con reglas cuantitativas sobre datos públicos. No es asesoría financiera.
+            </p>
           </main>
         )}
       </div>
@@ -357,7 +387,7 @@ export default function App() {
             {TABS.map((t) => (
               <button
                 key={t.id}
-                onClick={() => { setView(t.id); window.scrollTo({ top: 0 }); }}
+                onClick={() => changeView(t.id)}
                 className={cls(
                   'focusable flex flex-col items-center gap-0.5 py-2.5 text-xs font-semibold',
                   view === t.id ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400',

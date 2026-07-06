@@ -19,7 +19,14 @@ def _event(kind, when):
     d = _to_date(when)
     if d is None:
         return None
-    return {"type": kind, "date": d.isoformat(), "days_until": (d - date.today()).days}
+    # Compare against UTC today, since epoch-derived dates above are UTC; using
+    # local date.today() would flip days_until by one near midnight.
+    today_utc = datetime.now(timezone.utc).date()
+    return {"type": kind, "date": d.isoformat(), "days_until": (d - today_utc).days}
+
+
+# Earnings is the catalyst that moves price most, so it leads the list.
+_EVENT_PRIORITY = {"earnings": 0, "ex_dividend": 1, "dividend_payment": 2}
 
 
 def build(t, info: dict) -> dict:
@@ -39,9 +46,16 @@ def build(t, info: dict) -> dict:
     events.append(_event("ex_dividend", cal.get("Ex-Dividend Date") or info.get("exDividendDate")))
     events.append(_event("dividend_payment", cal.get("Dividend Date")))
 
-    # Upcoming first (soonest on top), recent past at the end, old past dropped
+    # Upcoming first, with a future earnings always leading; recent past sinks
+    # to the end (by recency), old past dropped.
     events = [e for e in events if e and e["days_until"] >= -5]
-    events.sort(key=lambda e: (e["days_until"] < 0, abs(e["days_until"])))
+    events.sort(
+        key=lambda e: (
+            e["days_until"] < 0,                       # upcoming before past
+            _EVENT_PRIORITY.get(e["type"], 9) if e["days_until"] >= 0 else 0,
+            abs(e["days_until"]),
+        )
+    )
 
     estimates = None
     if cal.get("Earnings Average") is not None:

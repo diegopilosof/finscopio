@@ -110,13 +110,17 @@ def build(sections: dict, info: dict, price: float) -> dict:
     dividend_yield = health.get("dividend_yield")
     high_52w = tech.get("high_52w")
 
-    # Conservative: always waits for a pullback below the current price
-    if sma50 and sma50 < price:
+    # Conservative: always waits for a pullback below the current price. The
+    # thesis must describe only what was actually computed.
+    if sma50 is None:
+        cons_entry = price * 0.97
+        cons_thesis = "Prioriza preservación de capital. Sin media de 50 días disponible (historial corto), espera un retroceso del 3% antes de entrar."
+    elif sma50 < price:
         cons_entry = sma50
         cons_thesis = "Prioriza preservación de capital. Espera el retroceso hacia la media de 50 días antes de entrar y sal con disciplina."
     else:
         cons_entry = price * 0.97
-        cons_thesis = "Prioriza preservación de capital. Con el precio bajo su media de 50 días, espera un retroceso del 3% para mejorar el punto de entrada."
+        cons_thesis = "Prioriza preservación de capital. Con el precio por debajo de su media de 50 días, espera un retroceso del 3% para mejorar el punto de entrada."
     conservative = {
         "profile": "conservative",
         **_levels(cons_entry, atr, tp_mult=4.0, sl_mult=2.0),

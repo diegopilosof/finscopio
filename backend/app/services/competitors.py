@@ -12,6 +12,7 @@ import logging
 import os
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import yfinance as yf
 
@@ -79,7 +80,9 @@ PEER_MAP = {
 
 
 def _finnhub_peers(ticker: str) -> list[str] | None:
-    """None means not configured. Empty list means queried but no peers."""
+    """Returns peer symbols, [] if queried and genuinely none, or None if the
+    query could not run (no key or transport failure). Callers check the key
+    separately to word the note correctly."""
     key = os.environ.get("FINNHUB_API_KEY")
     if not key:
         return None
@@ -91,10 +94,12 @@ def _finnhub_peers(ticker: str) -> list[str] | None:
         with urllib.request.urlopen(url, timeout=8) as resp:
             data = json.loads(resp.read().decode())
     except Exception as exc:
+        # None == "could not query" (falls back to the map), distinct from the
+        # empty list below which means "queried, genuinely no peers".
         log.warning("finnhub peers failed for %s: %s", ticker, exc)
-        return []
+        return None
     if not isinstance(data, list):
-        return []
+        return None
     return [p for p in data if p and p != ticker][:3]
 
 
@@ -126,17 +131,24 @@ def build(ticker: str, info: dict) -> dict:
         "is_self": True,
     }
 
+    has_key = bool(os.environ.get("FINNHUB_API_KEY"))
     finnhub_result = _finnhub_peers(ticker)
     peers = finnhub_result or []
     source = "finnhub" if peers else "map"
     if not peers:
         peers = PEER_MAP.get(ticker, [])[:3]
     if not peers:
-        if finnhub_result is None:
+        if not has_key:
             note = "Sin competidores mapeados para este ticker. Agrega FINNHUB_API_KEY en backend/.env para cobertura total."
+        elif finnhub_result is None:
+            note = "Finnhub no respondió y este ticker no está en el mapa curado. Intenta de nuevo en unos minutos."
         else:
             note = "Finnhub no tiene competidores registrados para este ticker y tampoco está en el mapa curado. Suele pasar con empresas muy nicho o de listado reciente."
         return {"_status": "partial", "rows": [self_row], "source": source, "note": note}
 
-    rows = [self_row] + [r for r in (_peer_row(p) for p in peers) if r]
+    # Fetch the peer rows concurrently; each is an independent Yahoo round-trip,
+    # so serial fetching made this section the report's slowest leg.
+    with ThreadPoolExecutor(max_workers=len(peers)) as pool:
+        peer_rows = list(pool.map(_peer_row, peers))
+    rows = [self_row] + [r for r in peer_rows if r]
     return {"rows": rows, "source": source, "note": None}

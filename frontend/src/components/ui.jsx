@@ -71,7 +71,7 @@ export function Section({ title, subtitle, info, status, error, right, children 
       {info && showInfo && <InfoBanner>{info}</InfoBanner>}
       {status === 'error' ? (
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Esta sección no respondió. {error ? '' : 'Intenta de nuevo en unos minutos.'}
+          Esta sección no respondió. Intenta de nuevo en unos minutos.
         </p>
       ) : (
         children
